@@ -331,7 +331,7 @@ class ProcareApi:
             _LOGGER.warning("Could not parse user info response.", exc_info=True)
             return {}
 
-    async def async_get_activities(self, kid_id: str) -> list[dict]:
+    async def async_get_activities(self, kid_id: str, bottles=None) -> list[dict]:
         """Fetch latest activities for a specific child from the last 7 days."""
         today = date.today()
         seven_days_ago = today - timedelta(days=7)
@@ -348,7 +348,23 @@ class ProcareApi:
             f"{self._api_host}/api/web/parent/daily_activities/",
             params=params,
         )
-        return self._parse_activities(data.get("daily_activities", []))
+        rows = data.get("daily_activities", [])
+        timeline = self._parse_activities(rows)
+        if bottles is not None:
+            seen = set()
+            while rows:
+                ids = {str(row.get("id")) for row in rows}
+                if ids <= seen:
+                    break
+                seen.update(ids)
+                bottles.extend(row for row in rows if row.get("activity_type") in
+                               ("bottle", "bottle_activity"))
+                params["page"] = str(int(params["page"]) + 1)
+                data = await self._request_with_reauth(
+                    "GET", f"{self._api_host}/api/web/parent/daily_activities/", params=params
+                )
+                rows = data.get("daily_activities", [])
+        return timeline
 
     def _parse_activities(self, raw_activities: list[dict]) -> list[dict]:
         """Parses the raw API activity data into a clean format."""

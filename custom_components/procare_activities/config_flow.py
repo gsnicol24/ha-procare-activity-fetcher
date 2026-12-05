@@ -1,9 +1,11 @@
 """Config flow for Procare Activities."""
 import logging
+from uuid import uuid4
 import voluptuous as vol
 import aiohttp
 
 from homeassistant import config_entries
+from homeassistant.helpers import selector
 from homeassistant.core import callback
 from homeassistant.const import CONF_USERNAME, CONF_PASSWORD
 
@@ -17,6 +19,11 @@ class ProcareConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
     CONNECTION_CLASS = config_entries.CONN_CLASS_CLOUD_POLL
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return BottleOptions()
 
     def __init__(self):
         """Initialize the config flow."""
@@ -103,3 +110,23 @@ class ProcareConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             }),
         )
 
+
+
+class BottleOptions(config_entries.OptionsFlow):
+    """Map this Procare child to a Huckleberry child device."""
+
+    async def async_step_init(self, user_input=None):
+        if user_input is not None:
+            previous = self.config_entry.options
+            if user_input.get("huckleberry_device") != previous.get("huckleberry_device") or user_input.get("dry_run") != previous.get("dry_run"):
+                user_input["generation"] = uuid4().hex
+            else:
+                user_input["generation"] = previous.get("generation")
+            return self.async_create_entry(title="", data=user_input)
+        options = self.config_entry.options
+        return self.async_show_form(step_id="init", data_schema=vol.Schema({
+            vol.Optional("huckleberry_device", description={
+                "suggested_value": options.get("huckleberry_device")
+            }): selector.DeviceSelector(selector.DeviceSelectorConfig(integration="huckleberry")),
+            vol.Required("dry_run", default=options.get("dry_run", True)): bool,
+        }))
