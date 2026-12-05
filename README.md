@@ -208,3 +208,17 @@ in the feed:
 ## Contributing
 
 Contributions are welcome! If you have any ideas, suggestions, or bug reports, please open an issue or submit a pull request.
+
+## Sync daycare bottles to Huckleberry
+
+Install and configure the Huckleberry integration first. Under **Settings → Devices & services → Procare Activities → Configure**, select the Huckleberry child device for this Procare child. Keep **dry_run** enabled for review. Clear the device to disable sync. Unmapped entries retain their existing polling interval.
+
+Mapped entries poll every five minutes and scan the available pages of the seven-day activity feed. The first successful poll establishes a cutoff. The synchronizer considers original, timezone-aware feeding times after that cutoff, including late or corrected records still in the feed. Changing the target or switching modes starts a new cutoff. Previewed or historical feedings are never replayed on activation.
+
+Inspect the **bottle_sync** attribute of the child's **Latest Activity** sensor locally. **preview** contains the proposed action fields. **incomplete** counts eligible records lacking a usable ID or feeding details. Missing or invalid timestamps and future timestamps are excluded. Empty the device selection to stop polling for bottles. Only turn off dry-run after reviewing the preview and approving live writes.
+
+The sync accepts explicit amounts with units (US fluid ounces or mL) and an explicit milk type. Examples include a bottle description of `Drank 2 oz of breast milk` or structured `amount: 60`, `units: ml`, and `milk_type: formula`. An unqualified number, an amount offered, or “drank all” alone cannot establish intake. The synchronizer converts US fluid ounces using 29.5735295625 mL/oz and sends the original timestamp as `start_time` to `huckleberry.log_bottle`.
+
+The local Home Assistant storage ledger survives restarts. **waiting** counts prepared actions waiting for Huckleberry to become available. After dispatch begins, a failure or shutdown can leave the outcome **unconfirmed**. Huckleberry exposes no idempotency key. The integration holds these entries permanently to prevent duplicates. Compare the Huckleberry timeline and enter a missing feeding manually if needed. Keep Home Assistant storage, backups, and preview data private.
+
+Run the synthetic regression suite with `python -m unittest discover -s tests`.

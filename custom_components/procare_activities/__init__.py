@@ -10,6 +10,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.exceptions import ConfigEntryAuthFailed
 
 from .const import DOMAIN, PLATFORMS, CONF_SCHOOL_NAME, CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
+from homeassistant.helpers.storage import Store
+from .bottles import synchronize
 from .api import ProcareApi, ProcareApiError, ProcareAuthError
 
 _LOGGER = logging.getLogger(__name__)
@@ -31,11 +33,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     last_user_info: dict = {}
     user_info_failing = False
 
+    device = entry.options.get("huckleberry_device")
+    store = Store(hass, 1, f"{DOMAIN}.bottles.{entry.entry_id}")
+
+    async def dispatch(action):
+        await hass.services.async_call("huckleberry", "log_bottle", action, blocking=True)
+
+    async def reload_options(hass, entry):
+        await hass.config_entries.async_reload(entry.entry_id)
+
+    entry.async_on_unload(entry.add_update_listener(reload_options))
+
     async def async_update_data():
         """Fetch data from API endpoint."""
         nonlocal last_user_info, user_info_failing
         try:
-            activities = await api.async_get_activities(selected_kid_id)
+            bottles = [] if device else None
+            activities = await api.async_get_activities(selected_kid_id, bottles)
         except ProcareAuthError as err:
             raise ConfigEntryAuthFailed from err
         except ProcareApiError as err:
@@ -68,7 +82,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 )
                 user_info_failing = True
 
-        return {"activities": activities, "user": last_user_info}
+        result = {"activities": activities, "user": last_user_info}
+        if device:
+            try:
+                result["bottle_sync"] = await synchronize(
+                    bottles, store, device, entry.options.get("dry_run", True),
+                    lambda: hass.services.has_service("huckleberry", "log_bottle"), dispatch,
+                    generation=entry.options.get("generation"),
+                )
+            except Exception:
+                _LOGGER.error("Bottle synchronization paused after a local storage or processing error")
+                result["bottle_sync"] = {"error": "Synchronization paused"}
+        return result
 
     update_interval_minutes = entry.data.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)
     coordinator = DataUpdateCoordinator(
@@ -76,7 +101,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER,
         name="procare_activities_sensor",
         update_method=async_update_data,
-        update_interval=timedelta(minutes=update_interval_minutes),
+        update_interval=timedelta(minutes=5 if device else update_interval_minutes),
     )
     
     # Fetch initial data so we have it when platforms are set up.

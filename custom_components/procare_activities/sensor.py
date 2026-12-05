@@ -63,7 +63,10 @@ class ProcareActivitySensor(CoordinatorEntity):
     @property
     def extra_state_attributes(self):
         """Return the state attributes."""
-        return {"activities": _activities(self.coordinator)}
+        attrs = {"activities": _activities(self.coordinator)}
+        if self.coordinator.data and "bottle_sync" in self.coordinator.data:
+            attrs["bottle_sync"] = self.coordinator.data["bottle_sync"]
+        return attrs
 
     @property
     def device_info(self) -> DeviceInfo:
